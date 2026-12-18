@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>zhihu-clean fold fab test</title>
+<style>
+  body { margin: 0; font-family: sans-serif; color: #1f2329; background: #fff; }
+  .Question-mainColumn { width: 704px; margin: 0 auto; padding: 20px 0; }
+  .List-item { border: 1px solid #ebedf0; border-radius: 8px; margin-bottom: 16px; padding: 12px; }
+  .RichContent-inner { font-size: 14px; line-height: 24px; }
+  .Post-Main { width: 704px; margin: 40px auto; border: 1px solid #ebedf0; padding: 12px; }
+  #test-log { position: fixed; left: 8px; bottom: 8px; max-width: 640px; margin: 0; padding: 8px; background: #fff; border: 1px solid #ddd; font: 12px/1.5 monospace; z-index: 99999; }
+</style>
+</head>
+<body>
+<div id="root">
+  <div class="QuestionPage">
+    <div class="Question-mainColumn" id="answers"></div>
+  </div>
+  <article class="Post-Main" id="article-main">
+    <header class="Post-Header"><h1>专栏文章标题</h1></header>
+    <div class="Post-RichTextContainer">
+      <div class="Post-RichText" id="article-body"></div>
+    </div>
+  </article>
+  <div style="height:1400px"></div>
+</div>
+<pre id="test-log">pending</pre>
+<script>
+  const filler = (count) => Array.from({ length: count }, (_, i) => `<p>第 ${i + 1} 段正文，用来把内容撑长。</p>`).join('');
+  const answers = document.getElementById('answers');
+  answers.innerHTML = `
+    <div class="List-item" id="a1"><div class="RichContent"><span><div class="RichContent-inner">${filler(160)}</div></span></div></div>
+    <div class="List-item" id="a2"><div class="RichContent"><span><div class="RichContent-inner">${filler(160)}</div></span></div></div>
+    <div class="List-item" id="a3"><div class="RichContent"><span><div class="RichContent-inner"><p>短回答，不该被折叠。</p></div></span></div></div>
+  `;
+  document.getElementById('article-body').innerHTML = filler(160);
+</script>
+<script src="../zhihu-clean.user.js"></script>
+<script>
+(() => {
+  const log = [];
+  const record = (ok, name, detail) => log.push(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + detail : ''}`);
+  const flush = () => { document.getElementById('test-log').textContent = log.join('\n'); };
+  window.addEventListener('error', (event) => { log.push(`ERROR ${event.message} @${event.lineno}`); flush(); });
+  window.addEventListener('unhandledrejection', (event) => { log.push(`REJECT ${event.reason && event.reason.stack || event.reason}`); flush(); });
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const frames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const innerOf = (id) => document.querySelector(`#${id} .RichContent-inner`);
+
+  const waitFor = async (predicate, timeout = 6000) => {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      const value = predicate();
+      if (value) return value;
+      await sleep(60);
+    }
+    return null;
+  };
+
+  (async () => {
+    const fab = await waitFor(() => document.querySelector('.zc-fold-fab'));
+    if (!fab) { record(false, 'fab created'); flush(); return; }
+    record(true, 'fab created');
+    await frames();
+
+    const style = getComputedStyle(fab);
+    const rect = fab.getBoundingClientRect();
+    record(style.position === 'fixed', 'fab fixed', style.position);
+    record(Math.abs(rect.width - 42) < 1 && Math.abs(rect.height - 42) < 1, 'fab circular size', `${rect.width}x${rect.height}`);
+    record(style.borderRadius === '50%', 'fab round', style.borderRadius);
+    record(!fab.hidden, 'fab visible', String(fab.hidden));
+    record(document.querySelectorAll('.zc-fold-toggle, .zc-fold-bar, .zc-fold-floating').length === 0, 'no inline button left');
+
+    const inner1 = innerOf('a1');
+    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'a1 collapsed by default');
+    record(Math.abs(inner1.getBoundingClientRect().height - 520) < 2, 'a1 clamped to 520', String(Math.round(inner1.getBoundingClientRect().height)));
+    record(document.querySelector('#a3').getAttribute('data-zc-fold') === null, 'short answer untouched');
+
+    const blank = rect.left - inner1.getBoundingClientRect().right;
+    record(blank > 8, 'fab in right blank area', `gap=${Math.round(blank)}px`);
+
+    fab.click();
+    await frames();
+    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'expanded', 'click expands a1');
+    record(inner1.getBoundingClientRect().height > 2000, 'a1 full height after expand', String(Math.round(inner1.getBoundingClientRect().height)));
+    record(fab.getAttribute('title') === '收起全文', 'fab title switches to 收起', fab.getAttribute('title'));
+
+    fab.click();
+    await frames();
+    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'click collapses a1 again');
+    record(fab.getAttribute('title') === '展开全文', 'fab title switches back', fab.getAttribute('title'));
+
+    const a2Top = document.querySelector('#a2').getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, a2Top - 200);
+    await frames();
+    await sleep(300);
+    const inner2 = innerOf('a2');
+    record(!fab.hidden && fab.getBoundingClientRect().left > inner2.getBoundingClientRect().right, 'fab follows a2 after scroll');
+    fab.click();
+    await frames();
+    record(document.querySelector('#a2').getAttribute('data-zc-fold') === 'expanded', 'click toggles the current (a2)');
+    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'a1 untouched while toggling a2');
+    fab.click();
+    await frames();
+
+    const articleTop = document.querySelector('#article-main').getBoundingClientRect().top + window.scrollY;
+    window.scrollTo(0, articleTop + 400);
+    await frames();
+    await sleep(300);
+    const articleInner = document.querySelector('#article-body');
+    record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'article collapsed by default');
+    record(fab.getBoundingClientRect().left > articleInner.getBoundingClientRect().right, 'fab follows article');
+    fab.click();
+    await frames();
+    record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'expanded', 'fab expands article');
+    fab.click();
+    await frames();
+
+    window.scrollTo(0, document.body.scrollHeight);
+    await frames();
+    await sleep(300);
+    record(fab.hidden, 'fab hidden when nothing foldable in view');
+
+    flush();
+    document.title = log.every((line) => line.startsWith('PASS')) ? 'ALL PASS' : 'HAS FAIL';
+  })();
+})();
+</script>
+</body>
+</html>
