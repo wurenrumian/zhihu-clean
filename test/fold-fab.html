@@ -82,6 +82,9 @@
     const centerDiff = (el, ref) => Math.abs((el.getBoundingClientRect().left + el.getBoundingClientRect().right) / 2 - (ref.getBoundingClientRect().left + ref.getBoundingClientRect().right) / 2);
     record(inlineButtons.every((b) => getComputedStyle(b.closest('.zc-fold-bar')).justifyContent === 'center'), 'inline bar centered');
     record(centerDiff(inline1, inner1) <= 2, 'a1 inline control centered to body', `centerDiff=${centerDiff(inline1, inner1).toFixed(1)}`);
+    const a1InnerRect = inner1.getBoundingClientRect();
+    const a1BtnRect = inline1.getBoundingClientRect();
+    record(getComputedStyle(inline1.closest('.zc-fold-bar')).position === 'absolute' && a1BtnRect.bottom <= a1InnerRect.bottom && a1InnerRect.bottom - a1BtnRect.bottom <= 20, 'a1 collapsed control overlays inside fold bottom', `gapBelow=${Math.round(a1InnerRect.bottom - a1BtnRect.bottom)}`);
     record(document.querySelector('#a3').getAttribute('data-zc-fold') === null, 'short answer untouched');
     record(document.querySelector('#a3 .zc-fold-bar') === null, 'short answer has no inline control');
     record(!document.querySelector('#a1 .RichContent').classList.contains('is-collapsed'), 'native is-collapsed stripped');
@@ -137,6 +140,9 @@
     const articleInline = document.querySelector('#article-main .zc-fold-toggle');
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'article collapsed by default');
     record(!!articleInline && centerDiff(articleInline, articleInner) <= 2, 'article inline control restored & centered', `centerDiff=${articleInline ? centerDiff(articleInline, articleInner).toFixed(1) : 'n/a'}`);
+    const artInnerRect = articleInner.getBoundingClientRect();
+    const artBtnRect = articleInline?.getBoundingClientRect();
+    record(!!articleInline && artBtnRect.bottom <= artInnerRect.bottom && artInnerRect.bottom - artBtnRect.bottom <= 20, 'article collapsed control overlays inside fold bottom', `gapBelow=${artBtnRect ? Math.round(artInnerRect.bottom - artBtnRect.bottom) : 'n/a'}`);
     record(fab.getBoundingClientRect().left > articleInner.getBoundingClientRect().right, 'fab follows article');
     fab.click();
     await frames();

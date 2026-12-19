@@ -2,7 +2,7 @@
 // @name         知乎清净模式（去侧栏 + 黑名单）
 // @name:en      Zhihu Clean Mode (Sidebars + Blacklist)
 // @namespace    https://github.com/wuren/zhihu-clean
-// @version      2.4.3
+// @version      2.4.4
 // @description  隐藏知乎左右侧栏、推荐发布框、看山、顶栏红点和标题消息前缀；正文居中；解除知乎复制限制；折叠过长回答；自动跟随系统切换深浅主题；支持屏蔽用户、黑名单过滤、同步知乎黑名单以及导入导出。
 // @author       wuren
 // @license      MIT
@@ -28,7 +28,7 @@
   const STYLE_ID = 'zhihu-clean-style';
   const ROOT_ID = 'zc-root';
   const STORE_KEY = 'zhihu-clean-state-v1';
-  const VERSION = '2.4.3';
+  const VERSION = '2.4.4';
   const THEME_MODES = ['auto', 'light', 'dark'];
   const DEFAULT_SETTINGS = {
     showBlockButton: true,
@@ -351,6 +351,29 @@ html.zc-unlock-copy #root * {
   justify-content: center;
   margin-top: 10px;
   clear: both;
+}
+
+.Question-mainColumn .RichContent:has(> .zc-fold-bar),
+.Post-Main:has(> .zc-fold-bar) {
+  position: relative;
+}
+
+/* 折叠态：居中胶囊浮在正文底部渐隐区内，不再额外占行，也不会压到下方操作栏 */
+.Question-mainColumn .List-item.zc-fold-collapsed .RichContent > .zc-fold-bar,
+.Post-Main.zc-fold-collapsed > .zc-fold-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--zc-fold-bar-top, 480px);
+  margin-top: 0;
+  transform: translateY(-100%);
+  z-index: 3;
+  pointer-events: none;
+}
+
+.Question-mainColumn .List-item.zc-fold-collapsed .RichContent > .zc-fold-bar .zc-fold-toggle,
+.Post-Main.zc-fold-collapsed > .zc-fold-bar .zc-fold-toggle {
+  pointer-events: auto;
 }
 
 .zc-fold-toggle {
@@ -2418,6 +2441,19 @@ html[data-theme="dark"] .zc-toast {
     return button;
   };
 
+  // 折叠态胶囊用绝对定位叠在渐隐区最底部；按正文档位换算 --zc-fold-bar-top，
+  // 让 transform: translateY(-100%) 后胶囊底边落在折叠边界上方 2px，尽量不挡正文。
+  const syncInlineFoldBarOffset = (target, button) => {
+    const bar = button && button.closest('.zc-fold-bar');
+    const anchor = bar && bar.parentElement;
+    if (!bar || !anchor) return;
+    const innerTop = target.inner.getBoundingClientRect().top - anchor.getBoundingClientRect().top;
+    const value = `${Math.round(innerTop + FOLD_MIN_HEIGHT - 2)}px`;
+    if (bar.style.getPropertyValue('--zc-fold-bar-top') !== value) {
+      bar.style.setProperty('--zc-fold-bar-top', value);
+    }
+  };
+
   const updateFoldFab = () => {
     if (state.settings.foldLongAnswers === false) {
       restoreFoldedAnswers();
@@ -2466,7 +2502,8 @@ html[data-theme="dark"] .zc-toast {
         if (inner.scrollHeight <= FOLD_MIN_HEIGHT) continue;
         applyFoldState(root, false);
       }
-      ensureInlineFoldBar(target);
+      const button = ensureInlineFoldBar(target);
+      syncInlineFoldBarOffset(target, button);
       syncFoldButtons(root);
     }
     updateFoldFab();
