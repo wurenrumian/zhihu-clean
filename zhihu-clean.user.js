@@ -2,7 +2,7 @@
 // @name         知乎清净模式（去侧栏 + 黑名单）
 // @name:en      Zhihu Clean Mode (Sidebars + Blacklist)
 // @namespace    https://github.com/wuren/zhihu-clean
-// @version      2.4.2
+// @version      2.4.3
 // @description  隐藏知乎左右侧栏、推荐发布框、看山、顶栏红点和标题消息前缀；正文居中；解除知乎复制限制；折叠过长回答；自动跟随系统切换深浅主题；支持屏蔽用户、黑名单过滤、同步知乎黑名单以及导入导出。
 // @author       wuren
 // @license      MIT
@@ -28,7 +28,7 @@
   const STYLE_ID = 'zhihu-clean-style';
   const ROOT_ID = 'zc-root';
   const STORE_KEY = 'zhihu-clean-state-v1';
-  const VERSION = '2.4.2';
+  const VERSION = '2.4.3';
   const THEME_MODES = ['auto', 'light', 'dark'];
   const DEFAULT_SETTINGS = {
     showBlockButton: true,
@@ -348,7 +348,7 @@ html.zc-unlock-copy #root * {
 /* 正文底部原有的胶囊展开/收起组件，与右侧圆形悬浮按钮并存 */
 .zc-fold-bar {
   display: flex;
-  justify-content: flex-end;
+  justify-content: center;
   margin-top: 10px;
   clear: both;
 }

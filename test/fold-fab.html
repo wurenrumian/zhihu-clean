@@ -79,7 +79,9 @@
     const inline1 = document.querySelector('#a1 .zc-fold-toggle');
     record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'a1 collapsed by default');
     record(Math.abs(inner1.getBoundingClientRect().height - 520) < 2, 'a1 clamped to 520', String(Math.round(inner1.getBoundingClientRect().height)));
-    record(Math.abs(inline1.getBoundingClientRect().right - inner1.getBoundingClientRect().right) <= 2, 'a1 inline control right-aligned to body', `btnRight=${Math.round(inline1.getBoundingClientRect().right)} innerRight=${Math.round(inner1.getBoundingClientRect().right)}`);
+    const centerDiff = (el, ref) => Math.abs((el.getBoundingClientRect().left + el.getBoundingClientRect().right) / 2 - (ref.getBoundingClientRect().left + ref.getBoundingClientRect().right) / 2);
+    record(inlineButtons.every((b) => getComputedStyle(b.closest('.zc-fold-bar')).justifyContent === 'center'), 'inline bar centered');
+    record(centerDiff(inline1, inner1) <= 2, 'a1 inline control centered to body', `centerDiff=${centerDiff(inline1, inner1).toFixed(1)}`);
     record(document.querySelector('#a3').getAttribute('data-zc-fold') === null, 'short answer untouched');
     record(document.querySelector('#a3 .zc-fold-bar') === null, 'short answer has no inline control');
     record(!document.querySelector('#a1 .RichContent').classList.contains('is-collapsed'), 'native is-collapsed stripped');
@@ -134,7 +136,7 @@
     const articleInner = document.querySelector('#article-body');
     const articleInline = document.querySelector('#article-main .zc-fold-toggle');
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'article collapsed by default');
-    record(!!articleInline && Math.abs(articleInline.getBoundingClientRect().right - articleInner.getBoundingClientRect().right) <= 2, 'article inline control restored & right-aligned');
+    record(!!articleInline && centerDiff(articleInline, articleInner) <= 2, 'article inline control restored & centered', `centerDiff=${articleInline ? centerDiff(articleInline, articleInner).toFixed(1) : 'n/a'}`);
     record(fab.getBoundingClientRect().left > articleInner.getBoundingClientRect().right, 'fab follows article');
     fab.click();
     await frames();
