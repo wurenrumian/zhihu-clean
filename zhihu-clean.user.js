@@ -2,7 +2,7 @@
 // @name         知乎清净模式（去侧栏 + 黑名单）
 // @name:en      Zhihu Clean Mode (Sidebars + Blacklist)
 // @namespace    https://github.com/wuren/zhihu-clean
-// @version      2.4.0
+// @version      2.4.1
 // @description  隐藏知乎左右侧栏、推荐发布框、看山、顶栏红点和标题消息前缀；正文居中；解除知乎复制限制；折叠过长回答；自动跟随系统切换深浅主题；支持屏蔽用户、黑名单过滤、同步知乎黑名单以及导入导出。
 // @author       wuren
 // @license      MIT
@@ -28,7 +28,7 @@
   const STYLE_ID = 'zhihu-clean-style';
   const ROOT_ID = 'zc-root';
   const STORE_KEY = 'zhihu-clean-state-v1';
-  const VERSION = '2.4.0';
+  const VERSION = '2.4.1';
   const THEME_MODES = ['auto', 'light', 'dark'];
   const DEFAULT_SETTINGS = {
     showBlockButton: true,
@@ -277,7 +277,7 @@ html.zc-unlock-copy #root * {
 }
 
 /* ============================================================
- * 7.2 折叠过长的回答 / 专栏文章：限高 520px，底部渐隐 + 右侧展开/收起按钮
+ * 7.2 折叠过长的回答 / 专栏文章：限高 520px，底部渐隐 + 右侧悬浮按钮 + 正文底部展开/收起组件
  * ============================================================ */
 .Question-mainColumn .List-item.zc-fold-collapsed .RichContent-inner,
 .Post-Main.zc-fold-collapsed .Post-RichText {
@@ -325,6 +325,46 @@ html.zc-unlock-copy #root * {
   flex: none;
   display: block;
   transition: transform .15s;
+}
+
+/* 正文底部原有的胶囊展开/收起组件，与右侧圆形悬浮按钮并存 */
+.zc-fold-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+  clear: both;
+}
+
+.zc-fold-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #dfe3e8;
+  border-radius: 999px;
+  background: #fff;
+  color: #1772f6;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .06);
+  transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+}
+
+.zc-fold-toggle:hover {
+  border-color: #b8d3fb;
+  background: #f3f8ff;
+}
+
+.zc-fold-label {
+  display: inline-block;
+  line-height: 1;
 }
 
 /* ============================================================
@@ -1005,6 +1045,18 @@ html[data-theme="dark"] .zc-fold-fab {
 }
 
 html[data-theme="dark"] .zc-fold-fab:hover {
+  border-color: #4b6592;
+  background: #2d333c;
+}
+
+html[data-theme="dark"] .zc-fold-toggle {
+  border-color: #3a3f48;
+  background: #252a31;
+  color: #7aa7ff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .35);
+}
+
+html[data-theme="dark"] .zc-fold-toggle:hover {
   border-color: #4b6592;
   background: #2d333c;
 }
@@ -2182,10 +2234,25 @@ html[data-theme="dark"] .zc-toast {
     foldPinned = null;
   };
 
+  const syncFoldButtons = (root) => {
+    const expanded = root.getAttribute('data-zc-fold') === 'expanded';
+    const label = expanded ? '收起全文' : '展开全文';
+    root.querySelectorAll('.zc-fold-toggle').forEach((button) => {
+      const textNode = button.querySelector('.zc-fold-label');
+      if (textNode && textNode.textContent !== label) textNode.textContent = label;
+      const arrow = button.querySelector('.zc-fold-icon path');
+      if (arrow) arrow.setAttribute('d', expanded ? FOLD_ARROW_UP : FOLD_ARROW_DOWN);
+      button.setAttribute('aria-label', label);
+      button.setAttribute('title', label);
+      button.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    });
+  };
+
   const applyFoldState = (root, expanded) => {
     root.classList.toggle('zc-fold-collapsed', !expanded);
     root.classList.toggle('zc-fold-expanded', expanded);
     root.setAttribute('data-zc-fold', expanded ? 'expanded' : 'collapsed');
+    syncFoldButtons(root);
   };
 
   const collectFoldTargets = () => {
@@ -2220,15 +2287,19 @@ html[data-theme="dark"] .zc-toast {
     if (!viewport) return null;
     const center = viewport / 2;
     if (foldPinned) {
-      // 只认「仍在视口中心」的目标，用户自己滚走后立刻放弃钉住。
+      // 点按钮收起后会平滑滚到折叠底部；滚动到位前保持钉住刚操作的目标，避免按钮中途丢失。
+      // 到位后（或超时后）用户自己滚走就立刻放弃钉住。
       const pinned = Date.now() < foldPinned.until
-        ? targets.find((target) => {
-            if (target.root !== foldPinned.root) return false;
-            const rect = target.inner.getBoundingClientRect();
-            return rect.top <= center && rect.bottom >= center;
-          })
+        ? targets.find((target) => target.root === foldPinned.root)
         : null;
-      if (pinned) return pinned;
+      if (pinned) {
+        const rect = pinned.inner.getBoundingClientRect();
+        if (rect.top <= center && rect.bottom >= center) {
+          foldPinned.landed = true;
+          return pinned;
+        }
+        if (!foldPinned.landed) return pinned;
+      }
       foldPinned = null;
     }
     let best = null;
@@ -2262,6 +2333,26 @@ html[data-theme="dark"] .zc-toast {
     foldFab.style.top = '50%';
   };
 
+  // 收起后落在「原来折叠的底部」：让 520px 折叠边界与下方展开按钮留在视口内，而不是跳回文章顶部。
+  const scrollToFoldBottom = (target) => {
+    const rootTop = target.root.getBoundingClientRect().top + window.scrollY;
+    const innerTop = target.inner.getBoundingClientRect().top + window.scrollY;
+    const foldBottom = innerTop + FOLD_MIN_HEIGHT;
+    const viewport = window.innerHeight || document.documentElement.clientHeight || 0;
+    const top = Math.max(rootTop - 76, foldBottom - viewport + 140);
+    window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'smooth' });
+  };
+
+  const toggleFoldTarget = (target) => {
+    const expanded = target.root.getAttribute('data-zc-fold') === 'expanded';
+    applyFoldState(target.root, !expanded);
+    if (expanded) {
+      foldPinned = { root: target.root, until: Date.now() + 900, landed: false };
+      scrollToFoldBottom(target);
+    }
+    updateFoldFab();
+  };
+
   const ensureFoldFab = () => {
     if (foldFab && foldFab.isConnected) return foldFab;
     const button = document.createElement('button');
@@ -2272,19 +2363,40 @@ html[data-theme="dark"] .zc-toast {
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      const target = foldFabTarget;
+      const target = foldFabTarget || pickFoldTarget();
       if (!target) return;
-      const expanded = target.root.getAttribute('data-zc-fold') === 'expanded';
-      applyFoldState(target.root, !expanded);
-      if (expanded) {
-        foldPinned = { root: target.root, until: Date.now() + 900 };
-        const top = target.root.getBoundingClientRect().top + window.scrollY - 76;
-        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
-      }
-      updateFoldFab();
+      toggleFoldTarget(target);
     });
     document.body.appendChild(button);
     foldFab = button;
+    return button;
+  };
+
+  const ensureInlineFoldBar = (target) => {
+    const { root, inner } = target;
+    const host = target.kind === 'article'
+      ? root.querySelector('.Post-RichTextContainer') || inner
+      : inner.closest('.RichContent > span') || inner;
+    if (!host || !host.parentElement) return null;
+    let bar = host.parentElement.querySelector(':scope > .zc-fold-bar');
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.className = 'zc-fold-bar';
+      host.insertAdjacentElement('afterend', bar);
+    }
+    let button = bar.querySelector('.zc-fold-toggle');
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'zc-fold-toggle';
+      button.innerHTML = '<span class="zc-fold-label">展开全文</span><svg class="zc-fold-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>';
+      button.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleFoldTarget(target);
+      });
+      bar.appendChild(button);
+    }
     return button;
   };
 
@@ -2331,10 +2443,13 @@ html[data-theme="dark"] .zc-toast {
     }
     for (const target of collectFoldTargets()) {
       const { root, inner } = target;
-      if (root.getAttribute('data-zc-fold')) continue;
-      if (!inner.getBoundingClientRect().width) continue;
-      if (inner.scrollHeight <= FOLD_MIN_HEIGHT) continue;
-      applyFoldState(root, false);
+      if (!root.getAttribute('data-zc-fold')) {
+        if (!inner.getBoundingClientRect().width) continue;
+        if (inner.scrollHeight <= FOLD_MIN_HEIGHT) continue;
+        applyFoldState(root, false);
+      }
+      ensureInlineFoldBar(target);
+      syncFoldButtons(root);
     }
     updateFoldFab();
   };

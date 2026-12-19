@@ -70,12 +70,18 @@
     record(Math.abs(rect.width - 42) < 1 && Math.abs(rect.height - 42) < 1, 'fab circular size', `${rect.width}x${rect.height}`);
     record(style.borderRadius === '50%', 'fab round', style.borderRadius);
     record(!fab.hidden, 'fab visible', String(fab.hidden));
-    record(document.querySelectorAll('.zc-fold-toggle, .zc-fold-bar, .zc-fold-floating').length === 0, 'no inline button left');
+    const inlineButtons = [...document.querySelectorAll('.zc-fold-bar .zc-fold-toggle')];
+    record(inlineButtons.length === 3, 'inline expand controls restored for each long target', `count=${inlineButtons.length}`);
+    record(inlineButtons.every((b) => b.querySelector('.zc-fold-label')?.textContent === '展开全文'), 'inline controls start as 展开全文');
+    record(inlineButtons.every((b) => b.querySelector('.zc-fold-icon path')?.getAttribute('d') === 'M6 9l6 6 6-6'), 'inline controls start with down arrow');
 
     const inner1 = innerOf('a1');
+    const inline1 = document.querySelector('#a1 .zc-fold-toggle');
     record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'a1 collapsed by default');
     record(Math.abs(inner1.getBoundingClientRect().height - 520) < 2, 'a1 clamped to 520', String(Math.round(inner1.getBoundingClientRect().height)));
+    record(Math.abs(inline1.getBoundingClientRect().right - inner1.getBoundingClientRect().right) <= 2, 'a1 inline control right-aligned to body', `btnRight=${Math.round(inline1.getBoundingClientRect().right)} innerRight=${Math.round(inner1.getBoundingClientRect().right)}`);
     record(document.querySelector('#a3').getAttribute('data-zc-fold') === null, 'short answer untouched');
+    record(document.querySelector('#a3 .zc-fold-bar') === null, 'short answer has no inline control');
 
     const blank = rect.left - inner1.getBoundingClientRect().right;
     record(blank > 8, 'fab in right blank area', `gap=${Math.round(blank)}px`);
@@ -85,11 +91,20 @@
     record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'expanded', 'click expands a1');
     record(inner1.getBoundingClientRect().height > 2000, 'a1 full height after expand', String(Math.round(inner1.getBoundingClientRect().height)));
     record(fab.getAttribute('title') === '收起全文', 'fab title switches to 收起', fab.getAttribute('title'));
+    record(inline1.querySelector('.zc-fold-label').textContent === '收起全文', 'inline label switches to 收起');
+    record(inline1.querySelector('.zc-fold-icon path').getAttribute('d') === 'M6 15l6-6 6 6', 'inline arrow switches to up');
+
+    inline1.click();
+    await frames();
+    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'inline click collapses a1');
+    record(inline1.querySelector('.zc-fold-label').textContent === '展开全文', 'inline label switches back');
+    record(fab.getAttribute('title') === '展开全文', 'fab title switches back', fab.getAttribute('title'));
 
     fab.click();
     await frames();
-    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'click collapses a1 again');
-    record(fab.getAttribute('title') === '展开全文', 'fab title switches back', fab.getAttribute('title'));
+    inline1.click();
+    await frames();
+    record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'collapsed', 'fab expand + inline collapse works');
 
     const a2Top = document.querySelector('#a2').getBoundingClientRect().top + window.scrollY;
     window.scrollTo(0, a2Top - 200);
@@ -109,17 +124,41 @@
     await frames();
     await sleep(300);
     const articleInner = document.querySelector('#article-body');
+    const articleInline = document.querySelector('#article-main .zc-fold-toggle');
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'article collapsed by default');
+    record(!!articleInline && Math.abs(articleInline.getBoundingClientRect().right - articleInner.getBoundingClientRect().right) <= 2, 'article inline control restored & right-aligned');
     record(fab.getBoundingClientRect().left > articleInner.getBoundingClientRect().right, 'fab follows article');
     fab.click();
     await frames();
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'expanded', 'fab expands article');
+    record(articleInline.querySelector('.zc-fold-label').textContent === '收起全文', 'article inline label switches to 收起');
+
+    // 展开状态下滚到文章中段收起：应落在折叠底部附近，而不是跳回文章顶部
+    await sleep(200);
     fab.click();
     await frames();
+    record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'fab collapses article at mid-scroll');
+    await sleep(700);
+    const collapsedInner = articleInner.getBoundingClientRect();
+    const collapsedRoot = document.querySelector('#article-main').getBoundingClientRect();
+    const vh = window.innerHeight;
+    const expectedY = Math.max(0, Math.max(document.querySelector('#article-main').getBoundingClientRect().top + window.scrollY - 76, (collapsedInner.top + window.scrollY) + 520 - vh + 140));
+    record(Math.abs(window.scrollY - expectedY) < 24, 'collapse scrolls to fold bottom', `scrollY=${Math.round(window.scrollY)} expected=${Math.round(expectedY)} rootTop=${Math.round(collapsedRoot.top)}`);
+    record(collapsedInner.bottom <= vh && collapsedInner.bottom >= vh - 220, 'fold bottom visible near lower viewport', `innerBottom=${Math.round(collapsedInner.bottom)} vh=${vh}`);
+    const inlineRect = articleInline.getBoundingClientRect();
+    record(inlineRect.top >= 0 && inlineRect.bottom <= vh + 1, 'article inline expand control visible after collapse', `top=${Math.round(inlineRect.top)} bottom=${Math.round(inlineRect.bottom)} vh=${vh}`);
+
+    articleInline.click();
+    await frames();
+    record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'expanded', 'article inline control expands');
+    record(fab.getAttribute('title') === '收起全文', 'fab title follows inline expand');
+    articleInline.click();
+    await frames();
+    record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'article inline control collapses again');
 
     window.scrollTo(0, document.body.scrollHeight);
     await frames();
-    await sleep(300);
+    await sleep(1100);
     record(fab.hidden, 'fab hidden when nothing foldable in view');
 
     flush();
