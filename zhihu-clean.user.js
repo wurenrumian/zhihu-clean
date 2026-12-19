@@ -2,7 +2,7 @@
 // @name         知乎清净模式（去侧栏 + 黑名单）
 // @name:en      Zhihu Clean Mode (Sidebars + Blacklist)
 // @namespace    https://github.com/wuren/zhihu-clean
-// @version      2.4.1
+// @version      2.4.2
 // @description  隐藏知乎左右侧栏、推荐发布框、看山、顶栏红点和标题消息前缀；正文居中；解除知乎复制限制；折叠过长回答；自动跟随系统切换深浅主题；支持屏蔽用户、黑名单过滤、同步知乎黑名单以及导入导出。
 // @author       wuren
 // @license      MIT
@@ -28,7 +28,7 @@
   const STYLE_ID = 'zhihu-clean-style';
   const ROOT_ID = 'zc-root';
   const STORE_KEY = 'zhihu-clean-state-v1';
-  const VERSION = '2.4.1';
+  const VERSION = '2.4.2';
   const THEME_MODES = ['auto', 'light', 'dark'];
   const DEFAULT_SETTINGS = {
     showBlockButton: true,
@@ -279,6 +279,24 @@ html.zc-unlock-copy #root * {
 /* ============================================================
  * 7.2 折叠过长的回答 / 专栏文章：限高 520px，底部渐隐 + 右侧悬浮按钮 + 正文底部展开/收起组件
  * ============================================================ */
+/* 去掉知乎官方的「收起 / 阅读全文」折叠逻辑：问题页回答只保留脚本自己的折叠按钮 */
+.Question-mainColumn .RichContent .ContentItem-rightButton,
+.Question-mainColumn .RichContent .ContentItem-expandButton,
+.Question-mainColumn .RichContent [data-content-toggle-placement="actions"] {
+  display: none !important;
+}
+
+.Question-mainColumn .RichContent.is-collapsed {
+  cursor: auto !important;
+}
+
+.Question-mainColumn .RichContent.is-collapsed .RichContent-inner {
+  max-height: none !important;
+  overflow: visible !important;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
 .Question-mainColumn .List-item.zc-fold-collapsed .RichContent-inner,
 .Post-Main.zc-fold-collapsed .Post-RichText {
   max-height: 520px !important;
@@ -2454,9 +2472,18 @@ html[data-theme="dark"] .zc-toast {
     updateFoldFab();
   };
 
+  // 知乎问题页回答自带一套「收起 / 阅读全文」折叠：移除它的 is-collapsed 状态，
+  // 配合 CSS 隐藏官方按钮与点击拦截，只保留脚本自己的折叠控件。
+  const stripNativeAnswerFold = () => {
+    document.querySelectorAll('.Question-mainColumn .RichContent.is-collapsed').forEach((rich) => {
+      rich.classList.remove('is-collapsed');
+    });
+  };
+
   const scanPage = () => {
     if (!booted || !document.body) return;
     markRecentViewedLayout();
+    stripNativeAnswerFold();
     foldLongAnswers();
     decorateContentRoots();
     decorateComments();
@@ -2845,6 +2872,29 @@ html[data-theme="dark"] .zc-toast {
     }
   };
 
+  let nativeFoldGuardInstalled = false;
+  const installNativeFoldGuard = () => {
+    if (nativeFoldGuardInstalled) return;
+    nativeFoldGuardInstalled = true;
+    // window 捕获阶段先于知乎 React 根节点的点击处理，拦掉官方「收起 / 阅读全文」按钮的点击。
+    window.addEventListener(
+      'click',
+      (event) => {
+        const target = event.target;
+        if (!target || !target.closest) return;
+        const rich = target.closest('.Question-mainColumn .RichContent');
+        if (!rich) return;
+        if (rich.classList.contains('is-collapsed')) rich.classList.remove('is-collapsed');
+        const toggle = target.closest('.ContentItem-rightButton, .ContentItem-expandButton, [data-content-toggle-placement], .RichContent-collapsedText');
+        if (!toggle || !rich.contains(toggle)) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        event.stopPropagation();
+      },
+      true
+    );
+  };
+
   let copyGuardInstalled = false;
   const installCopyGuard = () => {
     if (copyGuardInstalled) return;
@@ -2877,6 +2927,7 @@ html[data-theme="dark"] .zc-toast {
     injectStyle();
     applyCopyUnlock();
     installCopyGuard();
+    installNativeFoldGuard();
     applyTheme();
     await loadState();
     applyTheme();

@@ -30,7 +30,7 @@
   const filler = (count) => Array.from({ length: count }, (_, i) => `<p>第 ${i + 1} 段正文，用来把内容撑长。</p>`).join('');
   const answers = document.getElementById('answers');
   answers.innerHTML = `
-    <div class="List-item" id="a1"><div class="RichContent"><span><div class="RichContent-inner">${filler(160)}</div></span></div></div>
+    <div class="List-item" id="a1"><div class="RichContent is-collapsed"><span><div class="RichContent-inner">${filler(160)}</div></span><button type="button" class="ContentItem-rightButton ContentItem-expandButton" id="native-toggle" data-content-toggle-placement="actions">阅读全文</button></div></div>
     <div class="List-item" id="a2"><div class="RichContent"><span><div class="RichContent-inner">${filler(160)}</div></span></div></div>
     <div class="List-item" id="a3"><div class="RichContent"><span><div class="RichContent-inner"><p>短回答，不该被折叠。</p></div></span></div></div>
   `;
@@ -82,6 +82,14 @@
     record(Math.abs(inline1.getBoundingClientRect().right - inner1.getBoundingClientRect().right) <= 2, 'a1 inline control right-aligned to body', `btnRight=${Math.round(inline1.getBoundingClientRect().right)} innerRight=${Math.round(inner1.getBoundingClientRect().right)}`);
     record(document.querySelector('#a3').getAttribute('data-zc-fold') === null, 'short answer untouched');
     record(document.querySelector('#a3 .zc-fold-bar') === null, 'short answer has no inline control');
+    record(!document.querySelector('#a1 .RichContent').classList.contains('is-collapsed'), 'native is-collapsed stripped');
+    const nativeToggle = document.querySelector('#native-toggle');
+    record(nativeToggle && getComputedStyle(nativeToggle).display === 'none', 'native toggle hidden');
+    let nativeClicked = false;
+    nativeToggle.addEventListener('click', () => { nativeClicked = true; });
+    nativeToggle.click();
+    await frames();
+    record(!nativeClicked, 'native toggle click blocked');
 
     const blank = rect.left - inner1.getBoundingClientRect().right;
     record(blank > 8, 'fab in right blank area', `gap=${Math.round(blank)}px`);
