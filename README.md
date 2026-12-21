@@ -111,3 +111,9 @@ __zhihuClean.syncZhihuBlacklist()
 - 只有 hash id 的推荐流卡片点击「屏蔽作者」时会多一次用户信息请求；请求失败时会提示稍后重试。
 - 不处理顶栏本身、弹层和回答内部内容；底部左侧的「清净」按钮是有意保留的管理入口。
 - 本脚本不会自动卸载或修改 Tampermonkey 里的其他脚本。
+
+## License
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+
+[`MITNC-1.0`](LICENSE)（MIT + NO CLAUDE）：对除 Anthropic, PBC 以外的所有人提供 MIT 式许可。协议源自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。

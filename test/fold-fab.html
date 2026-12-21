@@ -30,9 +30,10 @@
   const filler = (count) => Array.from({ length: count }, (_, i) => `<p>第 ${i + 1} 段正文，用来把内容撑长。</p>`).join('');
   const answers = document.getElementById('answers');
   answers.innerHTML = `
-    <div class="List-item" id="a1"><div class="RichContent is-collapsed"><span><div class="RichContent-inner">${filler(160)}</div></span><button type="button" class="ContentItem-rightButton ContentItem-expandButton" id="native-toggle" data-content-toggle-placement="actions">阅读全文</button></div></div>
+    <div class="List-item" id="a1"><div class="RichContent is-collapsed RichContent--unescapable"><span><div class="RichContent-inner RichContent-inner--collapsed" style="max-height: 400px;">${filler(160)}</div></span><button type="button" class="ContentItem-rightButton ContentItem-expandButton" id="native-toggle" data-content-toggle-placement="actions">阅读全文</button><div data-content-toggle-gap="" class="css-19lya7m" style="margin-top:-32px"></div><div class="ContentItem-actions" style="position:relative;padding-top:10px;padding-bottom:10px;margin-bottom:-10px;">赞同 1 · 分享</div></div></div>
     <div class="List-item" id="a2"><div class="RichContent"><span><div class="RichContent-inner">${filler(160)}</div></span></div></div>
     <div class="List-item" id="a3"><div class="RichContent"><span><div class="RichContent-inner"><p>短回答，不该被折叠。</p></div></span></div></div>
+    <div class="List-item" id="a4"><div class="RichContent is-collapsed RichContent--unescapable"><span><div class="RichContent-inner RichContent-inner--collapsed" style="max-height: 400px; height: 460px;">${filler(12)}</div></span><div data-content-toggle-gap="" class="css-19lya7m" style="margin-top:-32px"></div><div class="ContentItem-actions" style="position:relative;padding-top:10px;">赞同</div></div></div>
   `;
   document.getElementById('article-body').innerHTML = filler(160);
 </script>
@@ -84,10 +85,27 @@
     record(centerDiff(inline1, inner1) <= 2, 'a1 inline control centered to body', `centerDiff=${centerDiff(inline1, inner1).toFixed(1)}`);
     const a1InnerRect = inner1.getBoundingClientRect();
     const a1BtnRect = inline1.getBoundingClientRect();
-    record(getComputedStyle(inline1.closest('.zc-fold-bar')).position === 'static' && a1BtnRect.top >= a1InnerRect.bottom && a1BtnRect.top - a1InnerRect.bottom <= 24, 'a1 collapsed control sits in its own row below content', `gapAbove=${Math.round(a1BtnRect.top - a1InnerRect.bottom)}`);
+    const a1Actions = document.querySelector('#a1 .ContentItem-actions');
+    const a1ActionsRect = a1Actions.getBoundingClientRect();
+    record(getComputedStyle(inline1.closest('.zc-fold-bar')).position === 'relative' && a1BtnRect.top >= a1InnerRect.bottom && a1BtnRect.top - a1InnerRect.bottom <= 24, 'a1 collapsed control sits in its own row below content', `gapAbove=${Math.round(a1BtnRect.top - a1InnerRect.bottom)}`);
+    record(a1BtnRect.bottom <= a1ActionsRect.top, 'a1 inline control does not overlap actions bar', `gapBelow=${Math.round(a1ActionsRect.top - a1BtnRect.bottom)}`);
+    inline1.scrollIntoView({ block: 'center' });
+    await frames();
+    const hitRect = inline1.getBoundingClientRect();
+    const hitOk = [0.1, 0.5, 0.9].every((fy) => {
+      const el = document.elementFromPoint(hitRect.left + hitRect.width / 2, hitRect.top + hitRect.height * fy);
+      return !!el && (el === inline1 || inline1.contains(el));
+    });
+    record(hitOk, 'a1 inline control hit-testable top/mid/bottom');
+    window.scrollTo(0, 0);
+    await frames();
     record(document.querySelector('#a3').getAttribute('data-zc-fold') === null, 'short answer untouched');
     record(document.querySelector('#a3 .zc-fold-bar') === null, 'short answer has no inline control');
+    record(document.querySelector('#a4').getAttribute('data-zc-fold') === null && innerOf('a4').getBoundingClientRect().height >= 458, 'short answer with native inline max-height not stuck at 400', `h=${Math.round(innerOf('a4').getBoundingClientRect().height)}`);
     record(!document.querySelector('#a1 .RichContent').classList.contains('is-collapsed'), 'native is-collapsed stripped');
+    record(!inner1.classList.contains('RichContent-inner--collapsed'), 'native RichContent-inner--collapsed stripped');
+    const nativeGap = document.querySelector('#a1 [data-content-toggle-gap]');
+    record(nativeGap && getComputedStyle(nativeGap).display === 'none', 'native toggle gap neutralized');
     const nativeToggle = document.querySelector('#native-toggle');
     record(nativeToggle && getComputedStyle(nativeToggle).display === 'none', 'native toggle hidden');
     let nativeClicked = false;
@@ -102,7 +120,7 @@
     fab.click();
     await frames();
     record(document.querySelector('#a1').getAttribute('data-zc-fold') === 'expanded', 'click expands a1');
-    record(inner1.getBoundingClientRect().height > 2000, 'a1 full height after expand', String(Math.round(inner1.getBoundingClientRect().height)));
+    record(inner1.getBoundingClientRect().height > 2000 && getComputedStyle(inner1).maxHeight === 'none', 'a1 full height after expand despite inline max-height 400', `h=${Math.round(inner1.getBoundingClientRect().height)} maxH=${getComputedStyle(inner1).maxHeight}`);
     record(fab.getAttribute('title') === '收起全文', 'fab title switches to 收起', fab.getAttribute('title'));
     record(inline1.querySelector('.zc-fold-label').textContent === '收起全文', 'inline label switches to 收起');
     record(inline1.querySelector('.zc-fold-icon path').getAttribute('d') === 'M6 15l6-6 6 6', 'inline arrow switches to up');
@@ -142,35 +160,40 @@
     record(!!articleInline && centerDiff(articleInline, articleInner) <= 2, 'article inline control restored & centered', `centerDiff=${articleInline ? centerDiff(articleInline, articleInner).toFixed(1) : 'n/a'}`);
     const artInnerRect = articleInner.getBoundingClientRect();
     const artBtnRect = articleInline?.getBoundingClientRect();
-    record(!!articleInline && getComputedStyle(articleInline.closest('.zc-fold-bar')).position === 'static' && artBtnRect.top >= artInnerRect.bottom && artBtnRect.top - artInnerRect.bottom <= 24, 'article collapsed control sits in its own row below content', `gapAbove=${artBtnRect ? Math.round(artBtnRect.top - artInnerRect.bottom) : 'n/a'}`);
+    record(!!articleInline && getComputedStyle(articleInline.closest('.zc-fold-bar')).position === 'relative' && artBtnRect.top >= artInnerRect.bottom && artBtnRect.top - artInnerRect.bottom <= 24, 'article collapsed control sits in its own row below content', `gapAbove=${artBtnRect ? Math.round(artBtnRect.top - artInnerRect.bottom) : 'n/a'}`);
     record(fab.getBoundingClientRect().left > articleInner.getBoundingClientRect().right, 'fab follows article');
     fab.click();
     await frames();
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'expanded', 'fab expands article');
     record(articleInline.querySelector('.zc-fold-label').textContent === '收起全文', 'article inline label switches to 收起');
 
-    // 展开状态下滚到文章中段收起：应落在折叠底部附近，而不是跳回文章顶部
+    // 展开状态下滚到文章中段收起（底部按钮不可见）：应瞬移到折叠底部附近，不做平滑滚动
     await sleep(200);
     fab.click();
-    await frames();
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'fab collapses article at mid-scroll');
-    await sleep(700);
     const collapsedInner = articleInner.getBoundingClientRect();
     const collapsedRoot = document.querySelector('#article-main').getBoundingClientRect();
     const vh = window.innerHeight;
     const expectedY = Math.max(0, Math.max(document.querySelector('#article-main').getBoundingClientRect().top + window.scrollY - 76, (collapsedInner.top + window.scrollY) + 520 - vh + 140));
-    record(Math.abs(window.scrollY - expectedY) < 24, 'collapse scrolls to fold bottom', `scrollY=${Math.round(window.scrollY)} expected=${Math.round(expectedY)} rootTop=${Math.round(collapsedRoot.top)}`);
+    record(Math.abs(window.scrollY - expectedY) < 2, 'collapse teleports instantly to fold bottom', `scrollY=${Math.round(window.scrollY)} expected=${Math.round(expectedY)} rootTop=${Math.round(collapsedRoot.top)}`);
     record(collapsedInner.bottom <= vh && collapsedInner.bottom >= vh - 220, 'fold bottom visible near lower viewport', `innerBottom=${Math.round(collapsedInner.bottom)} vh=${vh}`);
     const inlineRect = articleInline.getBoundingClientRect();
     record(inlineRect.top >= 0 && inlineRect.bottom <= vh + 1, 'article inline expand control visible after collapse', `top=${Math.round(inlineRect.top)} bottom=${Math.round(inlineRect.bottom)} vh=${vh}`);
 
+    const beforeExpandInnerTop = articleInner.getBoundingClientRect().top;
     articleInline.click();
     await frames();
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'expanded', 'article inline control expands');
+    record(Math.abs(articleInner.getBoundingClientRect().top - beforeExpandInnerTop) <= 1, 'expand preserves inner top position', `diff=${Math.abs(articleInner.getBoundingClientRect().top - beforeExpandInnerTop).toFixed(1)}`);
     record(fab.getAttribute('title') === '收起全文', 'fab title follows inline expand');
-    articleInline.click();
+
+    // 底部按钮可见时点击收起：瞬移补偿高度，保持按钮在原屏幕位置
+    articleInline.scrollIntoView({ block: 'center' });
     await frames();
+    const beforeCollapseBtnTop = articleInline.getBoundingClientRect().top;
+    articleInline.click();
     record(document.querySelector('#article-main').getAttribute('data-zc-fold') === 'collapsed', 'article inline control collapses again');
+    record(Math.abs(articleInline.getBoundingClientRect().top - beforeCollapseBtnTop) <= 1, 'inline collapse keeps button anchored instantly', `diff=${Math.abs(articleInline.getBoundingClientRect().top - beforeCollapseBtnTop).toFixed(1)}`);
 
     window.scrollTo(0, document.body.scrollHeight);
     await frames();

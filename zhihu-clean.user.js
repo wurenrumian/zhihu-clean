@@ -2,10 +2,10 @@
 // @name         知乎清净模式（去侧栏 + 黑名单）
 // @name:en      Zhihu Clean Mode (Sidebars + Blacklist)
 // @namespace    https://github.com/wuren/zhihu-clean
-// @version      2.4.5
+// @version      2.4.7
 // @description  隐藏知乎左右侧栏、推荐发布框、看山、顶栏红点和标题消息前缀；正文居中；解除知乎复制限制；折叠过长回答；自动跟随系统切换深浅主题；支持屏蔽用户、黑名单过滤、同步知乎黑名单以及导入导出。
 // @author       wuren
-// @license      MIT
+// @license      LicenseRef-MITNC-1.0
 // @match        *://*.zhihu.com/*
 // @run-at       document-start
 // @grant        GM_getValue
@@ -28,7 +28,7 @@
   const STYLE_ID = 'zhihu-clean-style';
   const ROOT_ID = 'zc-root';
   const STORE_KEY = 'zhihu-clean-state-v1';
-  const VERSION = '2.4.5';
+  const VERSION = '2.4.7';
   const THEME_MODES = ['auto', 'light', 'dark'];
   const DEFAULT_SETTINGS = {
     showBlockButton: true,
@@ -282,27 +282,37 @@ html.zc-unlock-copy #root * {
 /* 去掉知乎官方的「收起 / 阅读全文」折叠逻辑：问题页回答只保留脚本自己的折叠按钮 */
 .Question-mainColumn .RichContent .ContentItem-rightButton,
 .Question-mainColumn .RichContent .ContentItem-expandButton,
-.Question-mainColumn .RichContent [data-content-toggle-placement="actions"] {
+.Question-mainColumn .RichContent [data-content-toggle-placement],
+.Question-mainColumn .RichContent .RichContent-rightButtonContainer {
   display: none !important;
+}
+
+/* 中和官方折叠按钮的负边距占位，避免把下方操作栏拉高 32px 盖住脚本按钮下半部分 */
+.Question-mainColumn .RichContent [data-content-toggle-gap] {
+  display: none !important;
+  margin-top: 0 !important;
 }
 
 .Question-mainColumn .RichContent.is-collapsed {
   cursor: auto !important;
+  overflow: visible !important;
 }
 
-.Question-mainColumn .RichContent.is-collapsed .RichContent-inner {
+/* 覆盖官方折叠类与内联 max-height（如 style="max-height: 400px"），防止展开后仍被锁在 400px */
+.Question-mainColumn .List-item:not(.zc-fold-collapsed) .RichContent .RichContent-inner,
+.Question-mainColumn .RichContent .RichContent-inner--collapsed,
+.Post-Main:not(.zc-fold-collapsed) .Post-RichText {
   max-height: none !important;
-  overflow: visible !important;
-  -webkit-mask-image: none;
-  mask-image: none;
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
 }
 
 .Question-mainColumn .List-item.zc-fold-collapsed .RichContent-inner,
 .Post-Main.zc-fold-collapsed .Post-RichText {
   max-height: 520px !important;
   overflow: hidden !important;
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 96px), transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 96px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 96px), transparent 100%) !important;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 96px), transparent 100%) !important;
 }
 
 /* 圆形悬浮按钮：独立于正文，固定在右侧空白区，随滚动始终可见 */
@@ -350,6 +360,8 @@ html.zc-unlock-copy #root * {
   display: flex;
   justify-content: center;
   align-items: center;
+  position: relative;
+  z-index: 1;
   margin: 12px 0 14px;
   clear: both;
 }
@@ -2352,22 +2364,51 @@ html[data-theme="dark"] .zc-toast {
     foldFab.style.top = '50%';
   };
 
-  // 收起后落在「原来折叠的底部」：让 520px 折叠边界与下方展开按钮留在视口内，而不是跳回文章顶部。
+  // 收起后瞬移到「原来折叠的底部」：让 520px 折叠边界与下方展开按钮直接出现在视口内，不做平滑滚动。
   const scrollToFoldBottom = (target) => {
     const rootTop = target.root.getBoundingClientRect().top + window.scrollY;
     const innerTop = target.inner.getBoundingClientRect().top + window.scrollY;
     const foldBottom = innerTop + FOLD_MIN_HEIGHT;
     const viewport = window.innerHeight || document.documentElement.clientHeight || 0;
     const top = Math.max(rootTop - 76, foldBottom - viewport + 140);
-    window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'smooth' });
+    window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: 'instant' });
   };
 
-  const toggleFoldTarget = (target) => {
+  const restoreViewportAnchor = (el, beforeTop) => {
+    const delta = el.getBoundingClientRect().top - beforeTop;
+    if (Math.abs(delta) <= 1) return;
+    window.scrollTo({ top: Math.max(0, Math.round(window.scrollY + delta)), behavior: 'instant' });
+  };
+
+  const isElementInViewport = (el) => {
+    if (!el || !el.isConnected) return false;
+    const rect = el.getBoundingClientRect();
+    const viewport = window.innerHeight || document.documentElement.clientHeight || 0;
+    return rect.height > 0 && rect.bottom > 0 && rect.top < viewport;
+  };
+
+  const toggleFoldTarget = (target, anchorButton = null) => {
     const expanded = target.root.getAttribute('data-zc-fold') === 'expanded';
-    applyFoldState(target.root, !expanded);
+    foldPinned = null;
     if (expanded) {
-      foldPinned = { root: target.root, until: Date.now() + 900, landed: false };
-      scrollToFoldBottom(target);
+      // 优先锚定可见的底部展开/收起按钮，瞬移补偿高度变化，让按钮与下方内容停在原屏幕位置。
+      const inlineBtn = anchorButton && anchorButton.isConnected
+        ? anchorButton
+        : target.root.querySelector('.zc-fold-toggle');
+      if (inlineBtn && isElementInViewport(inlineBtn)) {
+        const beforeTop = inlineBtn.getBoundingClientRect().top;
+        applyFoldState(target.root, false);
+        restoreViewportAnchor(inlineBtn, beforeTop);
+      } else {
+        // 从长文中段点右侧悬浮按钮收起时，直接瞬移到折叠底部，避免滚动动画。
+        applyFoldState(target.root, false);
+        scrollToFoldBottom(target);
+      }
+    } else {
+      // 展开时锚定正文顶部，防止浏览器 scroll anchoring 把页面拉到文末。
+      const beforeInnerTop = target.inner.getBoundingClientRect().top;
+      applyFoldState(target.root, true);
+      restoreViewportAnchor(target.inner, beforeInnerTop);
     }
     updateFoldFab();
   };
@@ -2391,6 +2432,15 @@ html[data-theme="dark"] .zc-toast {
     return button;
   };
 
+  const resolveFoldTarget = (target) => {
+    if (!target || !target.root) return null;
+    if (target.inner && target.inner.isConnected) return target;
+    const inner = target.kind === 'article'
+      ? target.root.querySelector('.Post-RichText')
+      : target.root.querySelector('.RichContent-inner');
+    return inner ? { kind: target.kind, root: target.root, inner } : null;
+  };
+
   const ensureInlineFoldBar = (target) => {
     const { root, inner } = target;
     const host = target.kind === 'article'
@@ -2412,7 +2462,8 @@ html[data-theme="dark"] .zc-toast {
       button.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        toggleFoldTarget(target);
+        const current = resolveFoldTarget(target);
+        if (current) toggleFoldTarget(current, button);
       });
       bar.appendChild(button);
     }
@@ -2473,11 +2524,14 @@ html[data-theme="dark"] .zc-toast {
     updateFoldFab();
   };
 
-  // 知乎问题页回答自带一套「收起 / 阅读全文」折叠：移除它的 is-collapsed 状态，
-  // 配合 CSS 隐藏官方按钮与点击拦截，只保留脚本自己的折叠控件。
+  // 知乎问题页回答自带一套「收起 / 阅读全文」折叠：移除它的 is-collapsed 与
+  // RichContent-inner--collapsed 状态，配合 CSS 中和内联 max-height 与负边距占位，只保留脚本自己的折叠控件。
   const stripNativeAnswerFold = () => {
     document.querySelectorAll('.Question-mainColumn .RichContent.is-collapsed').forEach((rich) => {
       rich.classList.remove('is-collapsed');
+    });
+    document.querySelectorAll('.Question-mainColumn .RichContent-inner--collapsed').forEach((inner) => {
+      inner.classList.remove('RichContent-inner--collapsed');
     });
   };
 
@@ -2886,6 +2940,9 @@ html[data-theme="dark"] .zc-toast {
         const rich = target.closest('.Question-mainColumn .RichContent');
         if (!rich) return;
         if (rich.classList.contains('is-collapsed')) rich.classList.remove('is-collapsed');
+        rich.querySelectorAll('.RichContent-inner--collapsed').forEach((inner) => {
+          inner.classList.remove('RichContent-inner--collapsed');
+        });
         const toggle = target.closest('.ContentItem-rightButton, .ContentItem-expandButton, [data-content-toggle-placement], .RichContent-collapsedText');
         if (!toggle || !rich.contains(toggle)) return;
         event.preventDefault();
