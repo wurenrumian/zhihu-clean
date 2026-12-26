@@ -2,7 +2,7 @@
 // @name         知乎清净模式（去侧栏 + 黑名单）
 // @name:en      Zhihu Clean Mode (Sidebars + Blacklist)
 // @namespace    https://github.com/wuren/zhihu-clean
-// @version      2.4.7
+// @version      2.4.8
 // @description  隐藏知乎左右侧栏、推荐发布框、看山、顶栏红点和标题消息前缀；正文居中；解除知乎复制限制；折叠过长回答；自动跟随系统切换深浅主题；支持屏蔽用户、黑名单过滤、同步知乎黑名单以及导入导出。
 // @author       wuren
 // @license      LicenseRef-MITNC-1.0
@@ -28,7 +28,7 @@
   const STYLE_ID = 'zhihu-clean-style';
   const ROOT_ID = 'zc-root';
   const STORE_KEY = 'zhihu-clean-state-v1';
-  const VERSION = '2.4.7';
+  const VERSION = '2.4.8';
   const THEME_MODES = ['auto', 'light', 'dark'];
   const DEFAULT_SETTINGS = {
     showBlockButton: true,
@@ -67,13 +67,15 @@
 }
 
 /* ============================================================
- * 2.1 搜索页：去掉右侧栏后，结果列居中，两份标签栏都与结果列左边缘对齐
+ * 2.1 搜索页：去掉右侧栏后，结果列居中，精简搜索标签，两份标签栏都与结果列对齐
  * --zc-search-left：结果列在视口中的 left（用于限制标签栏最大宽度）
+ * --zc-search-width：结果列实际宽度（主标签栏与页头克隆行均与结果列等宽对齐）
  * --zc-search-main-tab-left：main 里主标签栏 inner 需要的 margin-left（相对 .SearchTabs）
  * --zc-search-hdr-tab-left：滚动后页头克隆标签栏 inner 需要的 margin-left（相对克隆 .SearchTabs）
- * --zc-search-tab-left：旧版 LeanAppHeaderBar 页头的绝对定位 left
+ * --zc-search-hdr-row-width：滚动后页头克隆行实际宽度（默认贴合结果列宽，窄屏不超过视口右缘）
  * 以上全部由 alignSearchTabs() 按实际布局写入，值不变时不写样式。
- * 注意：知乎新版页头是 body 下的 header.AppHeader，不在 #root 里。
+ * 注意：知乎未登录/新版页头是 body 下的 header.AppHeader（不在 #root 里），
+ * 登录态页头是 #root 里的 header.LeanAppHeaderBar，两者统一按 .PageHeader > .SearchTabs 处理。
  * ============================================================ */
 #root main.App-main:has(.SearchMain) .Search-container > div:has(.SearchMain) {
   margin-left: auto !important;
@@ -101,6 +103,22 @@
   display: none !important;
 }
 
+/* 搜索页精简标签：隐藏 论文 / AI 搜索 / 盐选内容 / 电子书 / 圈子 / 视频 / 想法，
+ * 保留 综合 / 用户 / 专栏 / 话题；若用户直接打开了某隐藏标签页，保留该激活项可见。 */
+.SearchTabs .Tabs > :is(span, li):has(
+  a:not(.is-active):is(
+    [href$="type=scholar"], [href*="type=scholar&"],
+    [href$="type=zhida"], [href*="type=zhida&"],
+    [href$="type=km_general"], [href*="type=km_general&"],
+    [href$="type=publication"], [href*="type=publication&"],
+    [href$="type=ring"], [href*="type=ring&"],
+    [href$="type=zvideo"], [href*="type=zvideo&"],
+    [href$="type=pin"], [href*="type=pin&"]
+  )
+) {
+  display: none !important;
+}
+
 /* 搜索页实际可见的标签栏在 .SearchMain 上方（.SearchTabs 外层 944px 槽）。
  * 从首页 SPA 进入搜索页时，知乎会多包一层过渡容器（Hi4.../lVv...），
  * 使原本靠 main.App-main > div > div 居中的规则失效，标签栏因此左移 160px；
@@ -110,10 +128,10 @@
   margin-right: auto !important;
 }
 
-/* 主标签栏（结果上方的 .SearchTabs SearchTab-bottomShadow）：inner 默认 1000px 居中，
- * 隐藏右栏后与居中的 704px 结果列错位，改为按结果列 left 直接指定 margin-left。 */
+/* 主标签栏（结果上方的 .SearchTabs SearchTab-bottomShadow）：与结果列等宽对齐，
+ * 精简标签后左侧保留核心标签，右侧「筛选」按钮依然贴齐结果列右边缘。 */
 #root main.App-main:has(.SearchMain) .SearchTabs-inner {
-  width: max-content !important;
+  width: var(--zc-search-width, 704px) !important;
   max-width: calc(100vw - var(--zc-search-left, 0px) - 16px) !important;
   margin-left: var(--zc-search-main-tab-left, 0px) !important;
   margin-right: 0 !important;
@@ -122,18 +140,41 @@
   scrollbar-width: none !important;
 }
 
+#root main.App-main:has(.SearchMain) .SearchTabs-actions {
+  width: 100% !important;
+  justify-content: space-between !important;
+}
+
 #root main.App-main:has(.SearchMain) .SearchTabs-inner::-webkit-scrollbar {
   display: none !important;
 }
 
-/* 滚动后出现在页头（header.AppHeader > ... > .PageHeader）里的克隆标签栏：
- * 自然状态下整行（标签 .SearchTabs-actions + 页头搜索框 + 头像/登录 .SearchTabs-profile）
- * 是 1000px 宽的独立行，首标签比结果列右移约 25px。这里把整行左缘对齐结果列、
- * 右缘贴到视口右侧：标签从结果列左边缘开始，搜索框与头像靠右；
- * 窄屏时只有标签区横向滚动，不会挤掉右侧搜索框和头像。 */
+/* 登录态页头（header.LeanAppHeaderBar）：让 .PageHeader 外层从知乎 logo 右侧（120px）
+ * 铺满到页头右缘，避免遮挡左侧知乎 logo，也避免旧的 width:0 / width:max-content
+ * 规则把搜索框挤到标签上；行内对齐统一交给下方 .SearchTabs-inner。 */
+#root header.LeanAppHeaderBar div:has(> div > .PageHeader > .SearchTabs),
+header.LeanAppHeaderBar div:has(> div > .PageHeader > .SearchTabs) {
+  left: 120px !important;
+  right: 0 !important;
+  width: auto !important;
+}
+
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs,
+header.LeanAppHeaderBar .PageHeader > .SearchTabs,
+header.AppHeader .PageHeader > .SearchTabs {
+  width: 100% !important;
+}
+
+/* 滚动后出现在页头（header.AppHeader / header.LeanAppHeaderBar > ... > .PageHeader）的克隆标签栏：
+ * 整行与结果列左右对齐（左侧核心标签，右侧搜索框与可见头像/登录按钮），
+ * 标签与搜索框之间始终保留间距；窄屏时只有标签区横向滚动，不会挤掉搜索框。 */
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs > .SearchTabs-inner,
 header.AppHeader .PageHeader > .SearchTabs > .SearchTabs-inner,
 header.LeanAppHeaderBar .PageHeader > .SearchTabs > .SearchTabs-inner {
-  width: var(--zc-search-hdr-row-width, 1000px) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 16px !important;
+  width: var(--zc-search-hdr-row-width, 704px) !important;
   max-width: none !important;
   margin-left: var(--zc-search-hdr-tab-left, 16px) !important;
   margin-right: 0 !important;
@@ -141,6 +182,7 @@ header.LeanAppHeaderBar .PageHeader > .SearchTabs > .SearchTabs-inner {
   justify-content: flex-start !important;
 }
 
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions,
 header.AppHeader .PageHeader > .SearchTabs .SearchTabs-actions,
 header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions {
   flex: 0 1 auto !important;
@@ -150,11 +192,13 @@ header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions {
   scrollbar-width: none !important;
 }
 
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions::-webkit-scrollbar,
 header.AppHeader .PageHeader > .SearchTabs .SearchTabs-actions::-webkit-scrollbar,
 header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions::-webkit-scrollbar {
   display: none !important;
 }
 
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions > .Tabs,
 header.AppHeader .PageHeader > .SearchTabs .SearchTabs-actions > .Tabs,
 header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions > .Tabs {
   width: max-content !important;
@@ -162,41 +206,22 @@ header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-actions > .Tabs {
   white-space: nowrap !important;
 }
 
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs [class*="SearchTabs-searchBarCont"],
 header.AppHeader .PageHeader > .SearchTabs [class*="SearchTabs-searchBarCont"],
 header.LeanAppHeaderBar .PageHeader > .SearchTabs [class*="SearchTabs-searchBarCont"] {
   flex: 0 0 auto !important;
   margin-left: auto !important;
 }
 
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-profile,
 header.AppHeader .PageHeader > .SearchTabs .SearchTabs-profile,
 header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-profile {
   flex: 0 0 auto !important;
 }
 
-/* 旧版页头（header.LeanAppHeaderBar）：保留原有绝对定位校准作为兼容 */
-#root header.LeanAppHeaderBar div:has(> div > .PageHeader > .SearchTabs),
-header.LeanAppHeaderBar div:has(> div > .PageHeader > .SearchTabs) {
-  left: var(--zc-search-tab-left, calc(50% - 352px)) !important;
-  right: auto !important;
-  width: 0 !important;
-}
-
-#root header.LeanAppHeaderBar .SearchTabs,
-header.LeanAppHeaderBar .SearchTabs {
-  width: max-content !important;
-}
-
-#root header.LeanAppHeaderBar .SearchTabs-inner,
-header.LeanAppHeaderBar .SearchTabs-inner {
-  width: max-content !important;
-  max-width: calc(100vw - var(--zc-search-left, 0px) - 12px) !important;
-  overflow-x: auto !important;
-  overflow-y: hidden !important;
-  scrollbar-width: none !important;
-}
-
-#root header.LeanAppHeaderBar .SearchTabs-inner::-webkit-scrollbar,
-header.LeanAppHeaderBar .SearchTabs-inner::-webkit-scrollbar {
+#root header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-profile[data-zc-empty="1"],
+header.AppHeader .PageHeader > .SearchTabs .SearchTabs-profile[data-zc-empty="1"],
+header.LeanAppHeaderBar .PageHeader > .SearchTabs .SearchTabs-profile[data-zc-empty="1"] {
   display: none !important;
 }
 
@@ -2165,9 +2190,9 @@ html[data-theme="dark"] .zc-toast {
     if (title && title !== original) document.title = title;
   };
 
-  // 搜索页：把结果列位置与两份标签栏需要的左偏移写入 CSS 变量。
-  // 新版知乎页头是 header.AppHeader + .PageHeader 克隆标签栏（滚动后出现），
-  // 旧版是 header.LeanAppHeaderBar，两者都支持；只写变化的变量，避免无意义样式写入。
+  // 搜索页：把结果列位置与两份标签栏需要的左偏移/宽度写入 CSS 变量。
+  // 登录态页头是 header.LeanAppHeaderBar，未登录/新版是 header.AppHeader，
+  // 两者都按 .PageHeader > .SearchTabs 统一对齐结果列左右边缘；只写变化的变量，避免无意义样式写入。
   const alignSearchTabs = () => {
     const root = document.documentElement;
     if (!root) return;
@@ -2182,47 +2207,49 @@ html[data-theme="dark"] .zc-toast {
     const main = document.querySelector('.SearchMain');
     if (!main) {
       setVar('--zc-search-left', null);
+      setVar('--zc-search-width', null);
       setVar('--zc-search-main-tab-left', null);
       setVar('--zc-search-hdr-tab-left', null);
       setVar('--zc-search-hdr-row-width', null);
-      setVar('--zc-search-tab-left', null);
       return;
     }
     const rect = main.getBoundingClientRect();
     if (!rect.width) return;
     setVar('--zc-search-left', px(rect.left));
+    setVar('--zc-search-width', px(rect.width));
 
     const mainTabs = main.closest('main') ? main.closest('main').querySelector('.SearchTabs') : document.querySelector('main .SearchTabs');
     if (mainTabs) setVar('--zc-search-main-tab-left', px(rect.left - mainTabs.getBoundingClientRect().left));
     else setVar('--zc-search-main-tab-left', null);
 
-    // 新版页头：克隆标签栏整行（标签 + 页头搜索框 + 头像）从结果列左边缘铺到视口右侧 - 16px。
+    // 滚动后页头克隆标签栏：整行（核心标签 + 页头搜索框 + 可见头像/登录）与结果列左右对齐。
     const headerTabs = document.querySelector('header.AppHeader .PageHeader > .SearchTabs')
       || document.querySelector('header.LeanAppHeaderBar .PageHeader > .SearchTabs');
     if (headerTabs) {
-      setVar('--zc-search-hdr-tab-left', px(rect.left - headerTabs.getBoundingClientRect().left));
-      const rowWidth = Math.max(240, (document.documentElement.clientWidth || window.innerWidth) - rect.left - 16);
-      setVar('--zc-search-hdr-row-width', px(rowWidth));
+      const profile = headerTabs.querySelector('.SearchTabs-profile');
+      if (profile) {
+        // 登录态 LeanAppHeaderBar 下知乎自身把 .AppHeader-profileMenu 设为 display:none，
+        // 同级还留有一个空的绝对定位提示锚点，导致空容器仍占间距与外边距、把搜索框往左顶；
+        // 检查容器内是否存在未被隐藏的链接或按钮，无则隐藏占位。
+        const isHiddenUpTo = (el, stop) => {
+          for (let cur = el; cur && cur !== stop; cur = cur.parentElement) {
+            const style = getComputedStyle(cur);
+            if (style.display === 'none' || style.visibility === 'hidden') return true;
+          }
+          return false;
+        };
+        const hasVisibleControl = Array.from(profile.querySelectorAll('a, button')).some((el) => !isHiddenUpTo(el, profile));
+        setHiddenAttr(profile, 'data-zc-empty', !hasVisibleControl);
+      }
+      const headerTabsLeft = headerTabs.getBoundingClientRect().left;
+      const tabLeft = Math.max(0, rect.left - headerTabsLeft);
+      const actualLeft = headerTabsLeft + tabLeft;
+      setVar('--zc-search-hdr-tab-left', px(tabLeft));
+      const maxRowWidth = Math.max(240, (document.documentElement.clientWidth || window.innerWidth) - actualLeft - 16);
+      setVar('--zc-search-hdr-row-width', px(Math.min(rect.width, maxRowWidth)));
     } else {
       setVar('--zc-search-hdr-tab-left', null);
       setVar('--zc-search-hdr-row-width', null);
-    }
-
-    // 旧版页头：外层绝对定位相对最近定位祖先（offsetParent）计算 left。
-    const legacyTabs = document.querySelector('header.LeanAppHeaderBar .SearchTabs');
-    if (legacyTabs && !legacyTabs.closest('.PageHeader')) {
-      const outer = legacyTabs.parentElement && legacyTabs.parentElement.parentElement
-        ? legacyTabs.parentElement.parentElement.parentElement
-        : null;
-      const cb = outer ? outer.offsetParent : null;
-      let originX = 0;
-      if (cb) {
-        const cbRect = cb.getBoundingClientRect();
-        originX = cbRect.left + cb.clientLeft;
-      }
-      setVar('--zc-search-tab-left', px(rect.left - originX));
-    } else {
-      setVar('--zc-search-tab-left', null);
     }
   };
 
